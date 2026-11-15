@@ -151,8 +151,8 @@ document.OnDATData = function(data)
 			res += '<tr><th>Type</th><th>URL</th></tr>';
 			for (const l of links)
 			{
-				const ltype = l[0], lurl = l[1], lname = l[2];
-				res += '<tr><td>' + Escape(ltype) + (lname ? ' (' + Escape(lname) + ')' : '') + '</td><td><a href="' + Escape(lurl, 1) + '" title="' + Escape(lurl, 1) + '" target="_blank">' + Escape(lurl.substr(0, 130)) + (lurl.length > 130 ? '&#8943;' : '') + '</a></td></tr>';
+				const ltype = l[0], lurl = l[1], lname = l[2], rurl = unescape(lurl);
+				res += '<tr><td>' + Escape(ltype) + (lname ? ' (' + Escape(lname) + ')' : '') + '</td><td><a href="' + Escape(lurl, 1) + '" title="' + Escape(rurl, 1) + '" target="_blank">' + Escape(rurl.substr(0, 130)) + (rurl.length > 130 ? '&#8943;' : '') + '</a></td></tr>';
 			}
 			res += '</table></td></tr></table>';
 		}
@@ -161,7 +161,7 @@ document.OnDATData = function(data)
 		{
 			let fs = (files_type ? dosc : files), gotdate, gotdata;
 			if (!fs) continue;
-			for (const f of fs) { if (f[3]) { gotdate = true; if (gotdata) break; } if (f[11]) { gotdata = true; if (gotdate) break; } }
+			for (const f of fs) { if (f[3]) { gotdate = true; if (gotdata) break; } if (f[11] || f[0].match(/\.cue/i)) { gotdata = true; if (gotdate) break; } }
 			res += '<table style="min-width:1050px;margin-bottom:10px">';
 			res += TR_TD_FoldButton + (files_type ? 'DOSC' : (ext ? ext.toUpperCase() : 'DOSZ')) + ' File List (' + fs.length + ')' + (files_type ? '</td><td class="btnbox"><a href="https://raw.githubusercontent.com/PureDOS/DAT/main/' + (unverified ? 'unverified/' : '') + 'dosc/' + Escape(name, 1) + '.dosc" title="Click to download" style="display:block">&#11123;</a></td></tr><tr><td class="indent" colspan="2"><table>' : '</td></tr><tr><td class="indent"><table>')
 			res += '<tr><th>Name</th><th>Size</th><th>CRC32</th><th>MD5</th><th>SHA1</th>' + (gotdate ? '<th>Date/Time</th>' : '') + (gotdata ? '<th>&nbsp;</th><th>&nbsp;</th>' : '') + '</tr>';
@@ -171,7 +171,7 @@ document.OnDATData = function(data)
 				res += '<tr' + (fdata ? ' data-str="'+fdata+'"' : '') + '>'
 					+ '<td>' + Escape(fname) + '</td><td>' + fsize + '</td><td>' + (fsize ? fcrc + '</td><td>' + fmd5 + '</td><td>' + fsha1 : '&nbsp;</td><td>&nbsp;</td><td>&nbsp;') + '</td>'
 					+ (gotdate ? '<td>' + (fmon ? (new Date(Date.UTC(1900+fyear, fmon-1, fday, fhour, fmin, fsec))).toISOString().substr(0, 19).replace('T', ' ') : '&nbsp;') + '</td>' : '')
-					+ (gotdata ? (fdata ? '<td class="btnbox" onclick="View(this)" title="Click to view">&#9673;</td><td class="btnbox" onclick="Download(this)" title="Click to download">&#11123;</td>' : '<td>&nbsp;</td><td>&nbsp;</td>') : '')
+					+ (gotdata ? ((fdata || fname.match(/\.cue/i)) ? '<td class="btnbox" onclick="View(this)" title="Click to view">&#9673;</td><td class="btnbox" onclick="Download(this)" title="Click to download">&#11123;</td>' : '<td>&nbsp;</td><td>&nbsp;</td>') : '')
 					+ '</tr>';
 				if (fmeta)
 				{
@@ -317,11 +317,39 @@ function BPStoIPS(a,b,c)
 	DownloadAs(ips, fname + ".IPS");
 }
 
+function BuildCue(cuename)
+{
+	let d = game, files = d[4], base = cuename.replace(/\.cue$/i, ''), dirofs = base.lastIndexOf('/'), cue = '', cuesha1;
+	for (const f of files)
+	{
+		let fname = f[0], m;
+		if (fname == cuename) { cuesha1 = f[10]; continue; }
+		if (fname.indexOf(base) != 0 || !(m = fname.match(/ \(Track (\d+)\)\.(bin|ogg)$/))) continue;
+		let tbin = (m[2] == 'bin'), tnum = m[1], fsize = f[1], fmeta = f[12], ttype, tframes, tpg, tomitpg;
+		if (fmeta)
+		{
+			let m = Escape(fmeta).split("#"), t = m[0];
+			if (t == 'S') ttype = m[1], tframes = m[2], tpg = m[3], tomitpg = m[4];
+		}
+		cue += 'FILE "' + fname.substr(dirofs >= 0 ? dirofs+1 : 0) + '" ' + (tbin ? 'BINARY' : 'MP3') + "\r\n";
+		cue += '  TRACK ' + tnum.padStart(2, '0') + ' ' + (tbin ? 'MODE' + ((ttype && ttype[4]) || 1) + '/' + (tframes ? fsize/tframes|0 : 2048) : 'AUDIO') + "\r\n";
+		if (!tpg && !tomitpg) // Data or audio track without pregap
+			cue += "    INDEX 01 00:00:00\r\n";
+		else if (tpg) // Audio track with included pregap use a pair of INDEX 00 and INDEX 01 tags
+			cue += `    INDEX 00 00:00:00\r\n    INDEX 01 ${(tpg/4500|0).toString().padStart(2, '0')}:${((tpg/75|0)%60).toString().padStart(2, '0')}:${(tpg%75).toString().padStart(2, '0')}\r\n`;
+		else // Audio track with omitted pregap use PREGAP and INDEX 01 tags
+			cue += `    PREGAP ${(tomitpg/4500|0).toString().padStart(2, '0')}:${((tomitpg/75|0)%60).toString().padStart(2, '0')}:${(tomitpg%75).toString().padStart(2, '0')}\r\n    INDEX 01 00:00:00\r\n`;
+	}
+	return (SHA1(cue) == cuesha1 ? cue : "Error: Unable to generate matching CUE file with SHA1 " + cuesha1);
+}
+
 function View(td)
 {
-	var tr = td.parentElement, nextTr = tr.nextElementSibling, fname = tr.firstChild.innerText, arr = DecodeBase64(tr.dataset.str), str = '';
+	var tr = td.parentElement, nextTr = tr.nextElementSibling, fname = tr.firstChild.innerText, arr = DecodeBase64(tr.dataset.str || ''), str = '';
 	if (nextTr && nextTr.firstChild.colSpan == 100) { nextTr.remove(); return; } // close
-	if (fname.match(/\.(bps|ips|xor)$/i))
+	if (fname.match(/\.cue$/i))
+		str = BuildCue(fname);
+	else if (fname.match(/\.(bps|ips|xor)$/i))
 		str = ParsePatch(arr, fname);
 	else
 	{
@@ -336,7 +364,8 @@ function View(td)
 
 function Download(td)
 {
-	var tr = td.parentElement, fname = tr.firstChild.innerText, arr = DecodeBase64(tr.dataset.str);
+	var tr = td.parentElement, fname = tr.firstChild.innerText, arr = DecodeBase64(tr.dataset.str || '');
+	if (fname.match(/\.cue$/i)) { let c = BuildCue(fname), n = c.length, i; if (c[0] == 'E') { alert(c); return; } arr = new Uint8Array(n); for (i=0;i!=n;i++) arr[i] = c.charCodeAt(i); }
 	DownloadAs(arr, fname);
 }
 
@@ -354,6 +383,12 @@ function DownloadAs(arr, name)
 function DecodeBase64(str)
 {
 	for (var b=atob(str),l=b.length,r=new Uint8Array(l),i=0;i<l;i++)r[i]=b.charCodeAt(i);return r;
+}
+
+// Tiny Hash Functions, MIT license, copyright (c) 2019, James Taylor (https://github.com/jbt/tiny-hashes)
+function SHA1(r)
+{
+	var o,e,n,f,t,a=[],c=[e=1732584193,n=4023233417,~e,~n,3285377520],h=[],u=unescape(encodeURI(r))+"\x80",d=u.length;for(h[r=--d/4+2|15]=8*d;~d;)h[d>>2]|=u.charCodeAt(d)<<8*~d--;for(o=d=0;o<r;o+=16){for(e=c;d<80;e=[e[4]+(a[d]=d<16?~~h[o+d]:2*u|u<0)+1518500249+[n&f|~n&t,u=341275144+(n^f^t),882459459+(n&f|n&t|f&t),u+1535694389][d++/5>>2]+((u=e[0])<<5|u>>>27),u,n<<30|n>>>2,f,t])u=a[d-3]^a[d-8]^a[d-14]^a[d-16],n=e[1],f=e[2],t=e[3];for(d=5;d;)c[--d]+=e[d]}for(u="";d<40;)u+=(c[d>>3]>>4*(7-d++)&15).toString(16);return u
 }
 
 function Export(gameonly)

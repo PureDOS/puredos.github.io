@@ -267,8 +267,8 @@ for (my ($i, $ilast, $outlen, $prevgame, $lastsplit, $nextrange, @out) = (0, @ga
 	my $g = $gamedb{$ingame};
 	my ($files, $links, $dosc, $comment, $comment_dosc, $ext, $children, $unverified) = ($g->{files}, $g->{links}, $g->{dosc}, $g->{comment}, $g->{comment_dosc}, $g->{ext}, $g->{children}, $g->{unverified});
 	if (!$files) { print STDERR "Error: Game '$ingame' has no files (maybe a lone DOSC or a referenced parent that doesn't exist? DOSC: ".($dosc ? "Yes" : "No")." - Children: ".($children ? scalar(@{$children}) : '0').")\n"; next; }
-	while ($comment      && $comment      !~ /(^|\n)[^\t]/) { $comment      =~ s/(^|\n)\t/\1/gs; } #evenly de-indent tabs
-	while ($comment_dosc && $comment_dosc !~ /(^|\n)[^\t]/) { $comment_dosc =~ s/(^|\n)\t/\1/gs; } #evenly de-indent tabs
+	while ($comment      && $comment      !~ /(^|\n)[^\t\n]/) { $comment      =~ s/(^|\n)\t/\1/gs; } #evenly de-indent tabs
+	while ($comment_dosc && $comment_dosc !~ /(^|\n)[^\t\n]/) { $comment_dosc =~ s/(^|\n)\t/\1/gs; } #evenly de-indent tabs
 	$comment      =~ s/\r//g; $comment      =~ s/[\n\t]+$//; $comment      =~ s/\\/\\\\/g; $comment      =~ s/\n/\\n/g; $comment      =~ s/\t/\\t/g; $comment      =~ s/\"/\\\"/g;
 	$comment_dosc =~ s/\r//g; $comment_dosc =~ s/[\n\t]+$//; $comment_dosc =~ s/\\/\\\\/g; $comment_dosc =~ s/\n/\\n/g; $comment_dosc =~ s/\t/\\t/g; $comment_dosc =~ s/\"/\\\"/g;
 
